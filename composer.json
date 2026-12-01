@@ -11,7 +11,7 @@
     "require": {
         "predis/predis": "^1.0",
         "guzzlehttp/psr7": "^2.12",
-        "solarium/solarium": "^6.2",
+        "solarium/solarium": "^7.0",
         "nyholm/psr7": "^1.3",
         "nyholm/psr7-server": "^1.0",
         "illuminate/collections": "^10.0",
