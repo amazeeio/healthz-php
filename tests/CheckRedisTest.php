@@ -119,6 +119,31 @@ class CheckRedisTest extends TestCase
         $this->assertEquals('6379', $this->getPort($check));
     }
 
+    /**
+     * @test
+     * @dataProvider paddedRedisPorts
+     */
+    public function it_should_normalise_a_valid_redis_port_with_surrounding_whitespace_or_a_sign($redisPort)
+    {
+        $check = $this->makeCheck([
+          'REDIS_HOST' => 'redis',
+          'REDIS_PORT' => $redisPort,
+          'REDIS_SERVICE_PORT' => '6380',
+        ]);
+
+        $this->assertSame(6379, $this->getPort($check));
+        $this->assertSame(6379, $this->getConnectionParameters($check)['port']);
+    }
+
+    public function paddedRedisPorts()
+    {
+        return [
+          'leading space' => [' 6379'],
+          'trailing newline' => ["6379\n"],
+          'plus sign' => ['+6379'],
+        ];
+    }
+
     public function invalidRedisPorts()
     {
         return [
@@ -229,17 +254,29 @@ class CheckRedisTest extends TestCase
             $this->markTestSkipped('Requires the pcntl extension.');
         }
 
-        // A plain TCP server that closes the connection, so the TLS handshake fails.
+        // A plain TCP server that checks it received a TLS handshake, then
+        // replies with non-TLS data so the handshake fails.
         $server = stream_socket_server('tcp://127.0.0.1:0');
         $port = parse_url('tcp://' . stream_socket_get_name($server, false), PHP_URL_PORT);
         $pid = pcntl_fork();
+        if ($pid === -1) {
+            $this->markTestSkipped('Could not fork.');
+        }
         if ($pid === 0) {
+            $exitCode = 1;
             $conn = @stream_socket_accept($server, 5);
             if ($conn) {
+                stream_set_timeout($conn, 5);
+                // A TLS handshake starts with a handshake record: 0x16, then
+                // a 0x03 major version byte.
+                $header = fread($conn, 2);
+                if ($header === "\x16\x03") {
+                    $exitCode = 0;
+                }
                 fwrite($conn, "not tls\r\n");
                 fclose($conn);
             }
-            exit(0);
+            exit($exitCode);
         }
 
         $check = $this->makeCheck([
@@ -264,6 +301,9 @@ class CheckRedisTest extends TestCase
 
         pcntl_waitpid($pid, $status);
         fclose($server);
+
+        $this->assertTrue(pcntl_wifexited($status));
+        $this->assertSame(0, pcntl_wexitstatus($status), 'The server did not receive a TLS handshake');
     }
 
     protected function getConnectionParameters(CheckRedis $check): array

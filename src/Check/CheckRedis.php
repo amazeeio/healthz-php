@@ -32,20 +32,28 @@ class CheckRedis extends BooleanCheck
             $env->get('REDIS_SERVICE_HOST'));
         // REDIS_PORT is only used if it is a valid TCP port, since Kubernetes may
         // inject a Docker-link style value for it (e.g. "tcp://10.0.0.1:6379").
-        $this->redisPort = self::isValidPort($env->get('REDIS_PORT'))
-            ? $env->get('REDIS_PORT')
-            : $env->get('REDIS_SERVICE_PORT');
+        $this->redisPort = self::normalisePort($env->get('REDIS_PORT'))
+            ?? $env->get('REDIS_SERVICE_PORT');
         $this->redisPassword = $env->get('REDIS_PASSWORD');
         $this->redisScheme = self::resolveScheme($env->get('REDIS_SCHEME'));
 
         $this->appliesInCurrentEnvironment = !empty($this->redisHost) && !empty($this->redisPort);
     }
 
-    protected static function isValidPort($port): bool
+    /**
+     * Return the port as an integer if it is a valid TCP port, otherwise null.
+     *
+     * The integer is used rather than the original string, since validation
+     * accepts surrounding whitespace (e.g. a trailing newline) that would
+     * break the connection address.
+     */
+    protected static function normalisePort($port): ?int
     {
-        return filter_var($port, FILTER_VALIDATE_INT, [
+        $port = filter_var($port, FILTER_VALIDATE_INT, [
             'options' => ['min_range' => 1, 'max_range' => 65535],
-          ]) !== false;
+          ]);
+
+        return $port === false ? null : $port;
     }
 
     /**
@@ -90,21 +98,20 @@ class CheckRedis extends BooleanCheck
         try {
             $client = new Client($this->connectionParameters());
 
-            // A failed TLS handshake raises a PHP warning before Predis throws.
-            // Silence warnings for the connection only, so they can't end up in
-            // the response; the exception still fails the check.
+            // Predis can raise PHP warnings before throwing, e.g. when a TLS
+            // handshake fails or a TLS connection is reset. Silence warnings
+            // while talking to Redis only, so they can't end up in the
+            // response; the exception still fails the check.
             set_error_handler(function () {
                 return true;
             }, E_WARNING);
             try {
-                $client->connect();
+                $response = $client->executeRaw([
+                  'PING',
+                ]);
             } finally {
                 restore_error_handler();
             }
-
-            $response = $client->executeRaw([
-              'PING',
-            ]);
 
             return $response == "PONG";
         } catch (\Exception $exception) {
