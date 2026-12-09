@@ -15,6 +15,8 @@ class CheckRedis extends BooleanCheck
 
     protected $redisPassword;
 
+    protected $redisScheme = 'tcp';
+
     protected $appliesInCurrentEnvironment = false;
 
     public function __construct(EnvironmentCollection $env)
@@ -29,6 +31,10 @@ class CheckRedis extends BooleanCheck
             ? $env->get('REDIS_PORT')
             : $env->get('REDIS_SERVICE_PORT');
         $this->redisPassword = $env->get('REDIS_PASSWORD');
+        // Use TLS when REDIS_SCHEME asks for it, otherwise plain TCP.
+        if (in_array(strtolower((string) $env->get('REDIS_SCHEME')), ['tls', 'rediss'], true)) {
+            $this->redisScheme = 'tls';
+        }
 
         $this->appliesInCurrentEnvironment = !empty($this->redisHost) && !empty($this->redisPort);
     }
@@ -64,7 +70,7 @@ class CheckRedis extends BooleanCheck
     protected function connectionParameters(): array
     {
         $parameters = [
-          'scheme' => 'tcp',
+          'scheme' => $this->redisScheme,
           'host' => $this->redisHost,
           'port' => $this->redisPort,
           'timeout' => '0.5',

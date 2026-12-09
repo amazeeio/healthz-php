@@ -168,6 +168,36 @@ class CheckRedisTest extends TestCase
         $this->assertArrayNotHasKey('password', $this->getConnectionParameters($check));
     }
 
+    /**
+     * @test
+     * @dataProvider redisSchemes
+     */
+    public function it_should_use_the_scheme_from_redis_scheme($redisScheme, $expected)
+    {
+        $env = [
+          'REDIS_HOST' => 'redis',
+          'REDIS_PORT' => '6379',
+        ];
+        if ($redisScheme !== null) {
+            $env['REDIS_SCHEME'] = $redisScheme;
+        }
+
+        $parameters = $this->getConnectionParameters($this->makeCheck($env));
+        $this->assertSame($expected, $parameters['scheme']);
+    }
+
+    public function redisSchemes()
+    {
+        return [
+          'not set' => [null, 'tcp'],
+          'tcp' => ['tcp', 'tcp'],
+          'tls' => ['tls', 'tls'],
+          'tls uppercase' => ['TLS', 'tls'],
+          'rediss' => ['rediss', 'tls'],
+          'unknown' => ['bogus', 'tcp'],
+        ];
+    }
+
     protected function getConnectionParameters(CheckRedis $check): array
     {
         $method = new ReflectionMethod(CheckRedis::class, 'connectionParameters');
