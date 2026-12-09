@@ -8,6 +8,11 @@ use AmazeeIO\Health\EnvironmentCollection;
 class CheckMariadb extends BooleanCheck
 {
 
+    /**
+     * Connection timeout, in seconds.
+     */
+    const CONNECT_TIMEOUT = 2;
+
     protected $appliesInCurrentEnvironment = false;
 
     protected $db_host = null;
@@ -44,7 +49,7 @@ class CheckMariadb extends BooleanCheck
         try {
             $db = $this->getConnection();
             return $this->testRead($db);
-        } catch (\Exception $exception) {
+        } catch (\Throwable $exception) {
             return false;
         }
     }
@@ -79,12 +84,10 @@ class CheckMariadb extends BooleanCheck
     protected function getConnection()
     {
         $dsn = "mysql:host={$this->db_host};dbname={$this->db_database}";
-        try {
-            $pdo = new \PDO($dsn, $this->db_username, $this->db_password);
-        } catch (\Exception $exception) {
-            throw $exception;
-        }
-        return $pdo;
+        return new \PDO($dsn, $this->db_username, $this->db_password, [
+          \PDO::ATTR_TIMEOUT => self::CONNECT_TIMEOUT,
+          \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+        ]);
     }
 
 }

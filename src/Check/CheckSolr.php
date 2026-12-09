@@ -11,6 +11,11 @@ use Symfony\Component\EventDispatcher\EventDispatcher;
 class CheckSolr extends BooleanCheck
 {
 
+    /**
+     * Request timeout, in seconds.
+     */
+    const REQUEST_TIMEOUT = 2;
+
     protected $applies = false;
 
     protected $solrHost;
@@ -57,8 +62,11 @@ class CheckSolr extends BooleanCheck
         ];
 
         try {
+            $adapter = new Curl();
+            $adapter->setTimeout(self::REQUEST_TIMEOUT);
+
             $client = new Client(
-              new Curl(),
+              $adapter,
               new EventDispatcher(),
               $config
             );
@@ -72,7 +80,7 @@ class CheckSolr extends BooleanCheck
 
             return false;
 
-        } catch (\Exception $exception) {
+        } catch (\Throwable $exception) {
             return false;
         }
     }

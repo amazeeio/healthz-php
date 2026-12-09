@@ -2,6 +2,7 @@
 
 namespace AmazeeIO\Health\Format;
 
+use AmazeeIO\Health\Check\CheckInterface;
 use AmazeeIO\Health\CheckDriverInterface;
 
 class PrometheusFormat implements FormatInterface
@@ -22,15 +23,18 @@ class PrometheusFormat implements FormatInterface
 
     public function formattedResults()
     {
-        $formattedResults = $this->checkDriver->customRunCheck(function ($applicableChecks) {
+        // Run the checks through the driver so that each check only runs once
+        // per request, and the driver can reuse the statuses for pass().
+        $statuses = $this->checkDriver->runChecks();
+
+        $formattedResults = $this->checkDriver->customRunCheck(function ($applicableChecks) use ($statuses) {
             $r = [];
             foreach ($applicableChecks as $name => $check) {
-                //TODO: we'll need to make this sensitive to class
-                // eventually, but for now we can just return the
-                // status as a bool in the requisite
-                $metricName = sprintf("%s_info", $check->shortName());
+                $shortName = $check->shortName();
+                $metricName = sprintf("%s_info", $shortName);
                 $metricHelp = sprintf("# HELP %s %s\n", $metricName, $check->description());
-                $metricResult = sprintf("%s %s\n\n", $metricName, $check->result() ? 1 : 0);
+                $passed = ($statuses[$shortName] ?? CheckInterface::STATUS_FAIL) !== CheckInterface::STATUS_FAIL;
+                $metricResult = sprintf("%s %s\n\n", $metricName, $passed ? 1 : 0);
                 $r[] = $metricHelp . $metricResult;
             }
             return $r;

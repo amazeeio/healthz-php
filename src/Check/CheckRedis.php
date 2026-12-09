@@ -39,6 +39,7 @@ class CheckRedis extends BooleanCheck
               'host' => $this->redisHost,
               'port' => $this->redisPort,
               'timeout' => '0.5',
+              'read_write_timeout' => '0.5',
             ]);
 
             $response = $client->executeRaw([
@@ -46,7 +47,7 @@ class CheckRedis extends BooleanCheck
             ]);
 
             return $response == "PONG";
-        } catch (\Exception $exception) {
+        } catch (\Throwable $exception) {
             return false;
         }
     }
