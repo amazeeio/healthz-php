@@ -57,8 +57,9 @@ class CheckRedis extends BooleanCheck
     }
 
     /**
-     * Map REDIS_SCHEME to a Predis scheme: plain TCP when unset or "tcp", TLS
-     * for "tls". Returns null for any other value.
+     * Map REDIS_SCHEME to a Predis scheme, ignoring case and surrounding
+     * whitespace: plain TCP when unset, blank, "tcp" or "redis"; TLS for "tls"
+     * or "rediss". Returns null for any other value.
      */
     protected static function resolveScheme($scheme): ?string
     {
