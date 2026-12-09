@@ -250,8 +250,8 @@ class CheckRedisTest extends TestCase
     /** @test */
     public function it_should_not_raise_a_warning_when_a_tls_handshake_fails()
     {
-        if (!function_exists('pcntl_fork')) {
-            $this->markTestSkipped('Requires the pcntl extension.');
+        if (!function_exists('pcntl_fork') || !extension_loaded('openssl')) {
+            $this->markTestSkipped('Requires the pcntl and openssl extensions.');
         }
 
         // A plain TCP server that checks it received a TLS handshake, then
