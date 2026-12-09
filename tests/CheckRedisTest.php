@@ -103,6 +103,78 @@ class CheckRedisTest extends TestCase
         $this->assertNull($this->getProperty($check, 'redisPassword'));
     }
 
+    /**
+     * @test
+     * @dataProvider invalidRedisPorts
+     */
+    public function it_should_fall_back_to_redis_service_port_when_redis_port_is_invalid($redisPort)
+    {
+        $check = $this->makeCheck([
+          'REDIS_HOST' => 'redis',
+          'REDIS_PORT' => $redisPort,
+          'REDIS_SERVICE_PORT' => '6379',
+        ]);
+
+        $this->assertTrue($check->appliesInCurrentEnvironment());
+        $this->assertEquals('6379', $this->getPort($check));
+    }
+
+    public function invalidRedisPorts()
+    {
+        return [
+          'zero' => ['0'],
+          'negative' => ['-1'],
+          'too large' => ['65536'],
+          'decimal' => ['6379.5'],
+          'exponent' => ['1e3'],
+          'empty' => [''],
+        ];
+    }
+
+    /** @test */
+    public function it_should_send_a_password_of_zero()
+    {
+        $check = $this->makeCheck([
+          'REDIS_HOST' => 'redis',
+          'REDIS_PORT' => '6379',
+          'REDIS_PASSWORD' => '0',
+        ]);
+
+        $parameters = $this->getConnectionParameters($check);
+        $this->assertArrayHasKey('password', $parameters);
+        $this->assertSame('0', $parameters['password']);
+    }
+
+    /** @test */
+    public function it_should_not_send_an_empty_password()
+    {
+        $check = $this->makeCheck([
+          'REDIS_HOST' => 'redis',
+          'REDIS_PORT' => '6379',
+          'REDIS_PASSWORD' => '',
+        ]);
+
+        $this->assertArrayNotHasKey('password', $this->getConnectionParameters($check));
+    }
+
+    /** @test */
+    public function it_should_not_send_a_password_when_redis_password_is_not_set()
+    {
+        $check = $this->makeCheck([
+          'REDIS_HOST' => 'redis',
+          'REDIS_PORT' => '6379',
+        ]);
+
+        $this->assertArrayNotHasKey('password', $this->getConnectionParameters($check));
+    }
+
+    protected function getConnectionParameters(CheckRedis $check): array
+    {
+        $method = new ReflectionMethod(CheckRedis::class, 'connectionParameters');
+        $method->setAccessible(true);
+        return $method->invoke($check);
+    }
+
     protected function makeCheck(array $env): CheckRedis
     {
         return new CheckRedis(new EnvironmentCollection($env));

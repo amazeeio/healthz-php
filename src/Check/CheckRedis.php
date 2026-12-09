@@ -23,14 +23,21 @@ class CheckRedis extends BooleanCheck
         // Hence the order we examine the env vars
         $this->redisHost = $env->get('REDIS_HOST',
             $env->get('REDIS_SERVICE_HOST'));
-        // REDIS_PORT is only used if it is numeric, since Kubernetes may inject a
-        // Docker-link style value for it (e.g. "tcp://10.0.0.1:6379").
-        $this->redisPort = is_numeric($env->get('REDIS_PORT'))
+        // REDIS_PORT is only used if it is a valid TCP port, since Kubernetes may
+        // inject a Docker-link style value for it (e.g. "tcp://10.0.0.1:6379").
+        $this->redisPort = self::isValidPort($env->get('REDIS_PORT'))
             ? $env->get('REDIS_PORT')
             : $env->get('REDIS_SERVICE_PORT');
         $this->redisPassword = $env->get('REDIS_PASSWORD');
 
         $this->appliesInCurrentEnvironment = !empty($this->redisHost) && !empty($this->redisPort);
+    }
+
+    protected static function isValidPort($port): bool
+    {
+        return filter_var($port, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1, 'max_range' => 65535],
+          ]) !== false;
     }
 
     public function appliesInCurrentEnvironment()
@@ -41,18 +48,7 @@ class CheckRedis extends BooleanCheck
     public function result(): bool
     {
         try {
-            $parameters = [
-              'scheme' => 'tcp',
-              'host' => $this->redisHost,
-              'port' => $this->redisPort,
-              'timeout' => '0.5',
-            ];
-
-            if (!empty($this->redisPassword)) {
-                $parameters['password'] = $this->redisPassword;
-            }
-
-            $client = new Client($parameters);
+            $client = new Client($this->connectionParameters());
 
             $response = $client->executeRaw([
               'PING',
@@ -64,6 +60,23 @@ class CheckRedis extends BooleanCheck
         }
     }
 
+
+    protected function connectionParameters(): array
+    {
+        $parameters = [
+          'scheme' => 'tcp',
+          'host' => $this->redisHost,
+          'port' => $this->redisPort,
+          'timeout' => '0.5',
+        ];
+
+        // Compare explicitly, since empty() would also drop a password of "0".
+        if ($this->redisPassword !== null && $this->redisPassword !== '') {
+            $parameters['password'] = $this->redisPassword;
+        }
+
+        return $parameters;
+    }
 
     public function status()
     {
