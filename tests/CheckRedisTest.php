@@ -194,8 +194,76 @@ class CheckRedisTest extends TestCase
           'tls' => ['tls', 'tls'],
           'tls uppercase' => ['TLS', 'tls'],
           'rediss' => ['rediss', 'tls'],
-          'unknown' => ['bogus', 'tcp'],
+          'empty' => ['', 'tcp'],
+          'redis' => ['redis', 'tcp'],
+          'unknown, no password' => ['bogus', 'tcp'],
         ];
+    }
+
+    /** @test */
+    public function it_should_fail_without_connecting_when_redis_scheme_is_unknown_and_a_password_is_set()
+    {
+        // Use a listening socket so that a connection attempt would succeed.
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        $port = parse_url('tcp://' . stream_socket_get_name($server, false), PHP_URL_PORT);
+
+        $check = $this->makeCheck([
+          'REDIS_HOST' => '127.0.0.1',
+          'REDIS_PORT' => (string) $port,
+          'REDIS_PASSWORD' => 'secret',
+          'REDIS_SCHEME' => 'tsl',
+        ]);
+
+        $this->assertTrue($check->appliesInCurrentEnvironment());
+        $this->assertFalse($check->result());
+
+        stream_set_blocking($server, false);
+        $this->assertFalse(@stream_socket_accept($server, 0), 'The check should not have connected');
+        fclose($server);
+    }
+
+    /** @test */
+    public function it_should_not_raise_a_warning_when_a_tls_handshake_fails()
+    {
+        if (!function_exists('pcntl_fork')) {
+            $this->markTestSkipped('Requires the pcntl extension.');
+        }
+
+        // A plain TCP server that closes the connection, so the TLS handshake fails.
+        $server = stream_socket_server('tcp://127.0.0.1:0');
+        $port = parse_url('tcp://' . stream_socket_get_name($server, false), PHP_URL_PORT);
+        $pid = pcntl_fork();
+        if ($pid === 0) {
+            $conn = @stream_socket_accept($server, 5);
+            if ($conn) {
+                fwrite($conn, "not tls\r\n");
+                fclose($conn);
+            }
+            exit(0);
+        }
+
+        $check = $this->makeCheck([
+          'REDIS_HOST' => '127.0.0.1',
+          'REDIS_PORT' => (string) $port,
+          'REDIS_SCHEME' => 'tls',
+        ]);
+
+        $warnings = [];
+        set_error_handler(function ($errno, $errstr) use (&$warnings) {
+            $warnings[] = $errstr;
+            return true;
+        }, E_WARNING);
+        try {
+            $result = $check->result();
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertFalse($result);
+        $this->assertSame([], $warnings);
+
+        pcntl_waitpid($pid, $status);
+        fclose($server);
     }
 
     protected function getConnectionParameters(CheckRedis $check): array

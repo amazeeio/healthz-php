@@ -15,6 +15,11 @@ class CheckRedis extends BooleanCheck
 
     protected $redisPassword;
 
+    /**
+     * The connection scheme, or null if REDIS_SCHEME was not recognised.
+     *
+     * @var string|null
+     */
     protected $redisScheme = 'tcp';
 
     protected $appliesInCurrentEnvironment = false;
@@ -31,10 +36,7 @@ class CheckRedis extends BooleanCheck
             ? $env->get('REDIS_PORT')
             : $env->get('REDIS_SERVICE_PORT');
         $this->redisPassword = $env->get('REDIS_PASSWORD');
-        // Use TLS when REDIS_SCHEME asks for it, otherwise plain TCP.
-        if (in_array(strtolower((string) $env->get('REDIS_SCHEME')), ['tls', 'rediss'], true)) {
-            $this->redisScheme = 'tls';
-        }
+        $this->redisScheme = self::resolveScheme($env->get('REDIS_SCHEME'));
 
         $this->appliesInCurrentEnvironment = !empty($this->redisHost) && !empty($this->redisPort);
     }
@@ -46,6 +48,31 @@ class CheckRedis extends BooleanCheck
           ]) !== false;
     }
 
+    /**
+     * Map REDIS_SCHEME to a Predis scheme: plain TCP when unset or "tcp", TLS
+     * for "tls". Returns null for any other value.
+     */
+    protected static function resolveScheme($scheme): ?string
+    {
+        $scheme = strtolower(trim((string) $scheme));
+
+        if (in_array($scheme, ['', 'tcp', 'redis'], true)) {
+            return 'tcp';
+        }
+
+        if (in_array($scheme, ['tls', 'rediss'], true)) {
+            return 'tls';
+        }
+
+        return null;
+    }
+
+    protected function hasPassword(): bool
+    {
+        // Compare explicitly, since empty() would also drop a password of "0".
+        return $this->redisPassword !== null && $this->redisPassword !== '';
+    }
+
     public function appliesInCurrentEnvironment()
     {
         return $this->appliesInCurrentEnvironment;
@@ -53,8 +80,27 @@ class CheckRedis extends BooleanCheck
 
     public function result(): bool
     {
+        // Predis sends AUTH as soon as it connects. If REDIS_SCHEME is not
+        // recognised (e.g. a mistyped "tls"), don't risk sending the password
+        // in plain text: fail without connecting.
+        if ($this->redisScheme === null && $this->hasPassword()) {
+            return false;
+        }
+
         try {
             $client = new Client($this->connectionParameters());
+
+            // A failed TLS handshake raises a PHP warning before Predis throws.
+            // Silence warnings for the connection only, so they can't end up in
+            // the response; the exception still fails the check.
+            set_error_handler(function () {
+                return true;
+            }, E_WARNING);
+            try {
+                $client->connect();
+            } finally {
+                restore_error_handler();
+            }
 
             $response = $client->executeRaw([
               'PING',
@@ -70,14 +116,13 @@ class CheckRedis extends BooleanCheck
     protected function connectionParameters(): array
     {
         $parameters = [
-          'scheme' => $this->redisScheme,
+          'scheme' => $this->redisScheme ?? 'tcp',
           'host' => $this->redisHost,
           'port' => $this->redisPort,
           'timeout' => '0.5',
         ];
 
-        // Compare explicitly, since empty() would also drop a password of "0".
-        if ($this->redisPassword !== null && $this->redisPassword !== '') {
+        if ($this->hasPassword()) {
             $parameters['password'] = $this->redisPassword;
         }
 
