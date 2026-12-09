@@ -13,6 +13,8 @@ class CheckRedis extends BooleanCheck
 
     protected $redisPort;
 
+    protected $redisPassword;
+
     protected $appliesInCurrentEnvironment = false;
 
     public function __construct(EnvironmentCollection $env)
@@ -21,8 +23,13 @@ class CheckRedis extends BooleanCheck
         // Hence the order we examine the env vars
         $this->redisHost = $env->get('REDIS_HOST',
             $env->get('REDIS_SERVICE_HOST'));
-        $this->redisPort = $env->get('REDIS_SERVICE_PORT');
-        
+        // REDIS_PORT is only used if it is numeric, since Kubernetes may inject a
+        // Docker-link style value for it (e.g. "tcp://10.0.0.1:6379").
+        $this->redisPort = is_numeric($env->get('REDIS_PORT'))
+            ? $env->get('REDIS_PORT')
+            : $env->get('REDIS_SERVICE_PORT');
+        $this->redisPassword = $env->get('REDIS_PASSWORD');
+
         $this->appliesInCurrentEnvironment = !empty($this->redisHost) && !empty($this->redisPort);
     }
 
@@ -34,12 +41,18 @@ class CheckRedis extends BooleanCheck
     public function result(): bool
     {
         try {
-            $client = new Client([
+            $parameters = [
               'scheme' => 'tcp',
               'host' => $this->redisHost,
               'port' => $this->redisPort,
               'timeout' => '0.5',
-            ]);
+            ];
+
+            if (!empty($this->redisPassword)) {
+                $parameters['password'] = $this->redisPassword;
+            }
+
+            $client = new Client($parameters);
 
             $response = $client->executeRaw([
               'PING',
